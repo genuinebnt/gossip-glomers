@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::OnceLock;
 
-static NODE_ID: OnceLock<String> = OnceLock::new();
+pub static NODE_ID: OnceLock<String> = OnceLock::new();
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Message {
@@ -37,6 +37,12 @@ pub enum MessagePayload {
         msg_id: usize,
         echo: String,
     },
+    Generate {
+        msg_id: usize,
+    },
+    GenerateOk {
+        id: String,
+    },
 }
 
 pub fn process_message(message: serde_json::Value) -> Result<Value, String> {
@@ -44,7 +50,7 @@ pub fn process_message(message: serde_json::Value) -> Result<Value, String> {
 
     match message.body.payload {
         MessagePayload::Echo { msg_id, echo, .. } => {
-            let response = Message {
+            let reply = Message {
                 src: message.dest,
                 dest: message.src,
                 body: MessageBody {
@@ -53,13 +59,13 @@ pub fn process_message(message: serde_json::Value) -> Result<Value, String> {
                 },
             };
 
-            Ok(serde_json::to_value(response).expect("failed to serialize echo response"))
+            Ok(serde_json::to_value(reply).expect("failed to serialize echo response"))
         }
         MessagePayload::Init {
             msg_id, node_id, ..
         } => {
             NODE_ID.set(node_id).unwrap();
-            let init_ok = Message {
+            let reply = Message {
                 src: message.dest,
                 dest: message.src,
                 body: MessageBody {
@@ -67,7 +73,20 @@ pub fn process_message(message: serde_json::Value) -> Result<Value, String> {
                     payload: MessagePayload::InitOk {},
                 },
             };
-            Ok(serde_json::to_value(init_ok).expect("failed to parse init ok"))
+            Ok(serde_json::to_value(reply).expect("failed to parse init ok"))
+        }
+        MessagePayload::Generate { msg_id } => {
+            let reply = Message {
+                src: message.dest,
+                dest: message.src,
+                body: MessageBody {
+                    in_reply_to: Some(msg_id),
+                    payload: MessagePayload::GenerateOk {
+                        id: format!("{}:{}", msg_id, NODE_ID.get().unwrap()),
+                    },
+                },
+            };
+            Ok(serde_json::to_value(reply).expect("failed to parse reply"))
         }
         _ => Err("invalid request".to_string()),
     }
